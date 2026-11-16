@@ -4,6 +4,7 @@
 #include <string.h>
 #include <sys/types.h>
 
+#include <charconv>
 #include <cstdarg>
 #include <deque>
 #include <memory>
@@ -54,9 +55,20 @@ void strip_trailing_whitespace(StrT& s) {
   size_t index = s.find_last_not_of(" \t\r\n");
   if (index != StrT::npos) {
     s.resize(index + 1);
-  } else if (!s.empty() &&
-      ((s[0] == ' ') || (s[0] == '\t') || (s[0] == '\r') || (s[0] == '\n'))) {
+  } else if (!s.empty() && ((s[0] == ' ') || (s[0] == '\t') || (s[0] == '\r') || (s[0] == '\n'))) {
     s.resize(0); // String is entirely whitespace
+  }
+}
+
+template <typename StrT>
+StrT strip_trailing_whitespace_view(StrT s) {
+  size_t index = s.find_last_not_of(" \t\r\n");
+  if (index != StrT::npos) {
+    return s.substr(0, index + 1);
+  } else if (!s.empty() && ((s[0] == ' ') || (s[0] == '\t') || (s[0] == '\r') || (s[0] == '\n'))) {
+    return StrT{}; // String is entirely whitespace
+  } else {
+    return s;
   }
 }
 
@@ -65,9 +77,20 @@ void strip_leading_whitespace(StrT& s) {
   size_t index = s.find_first_not_of(" \t\r\n");
   if (index != StrT::npos) {
     s = s.substr(index);
-  } else if (!s.empty() &&
-      ((s[0] == ' ') || (s[0] == '\t') || (s[0] == '\r') || (s[0] == '\n'))) {
+  } else if (!s.empty() && ((s[0] == ' ') || (s[0] == '\t') || (s[0] == '\r') || (s[0] == '\n'))) {
     s.resize(0); // String is entirely whitespace
+  }
+}
+
+template <typename StrT>
+StrT strip_leading_whitespace_view(StrT s) {
+  size_t index = s.find_first_not_of(" \t\r\n");
+  if (index != StrT::npos) {
+    return s.substr(index);
+  } else if (!s.empty() && ((s[0] == ' ') || (s[0] == '\t') || (s[0] == '\r') || (s[0] == '\n'))) {
+    return StrT{}; // String is entirely whitespace
+  } else {
+    return s;
   }
 }
 
@@ -81,10 +104,55 @@ void strip_whitespace(StrT& s) {
     } else {
       s.resize(end_index + 1);
     }
-  } else if (!s.empty() &&
-      ((s[0] == ' ') || (s[0] == '\t') || (s[0] == '\r') || (s[0] == '\n'))) {
+  } else if (!s.empty() && ((s[0] == ' ') || (s[0] == '\t') || (s[0] == '\r') || (s[0] == '\n'))) {
     s.resize(0); // String is entirely whitespace
   }
+}
+
+template <typename StrT>
+StrT strip_whitespace_view(StrT s) {
+  size_t start_index = s.find_first_not_of(" \t\r\n");
+  size_t end_index = s.find_last_not_of(" \t\r\n");
+  if (start_index != StrT::npos && end_index != StrT::npos) {
+    if (start_index) {
+      return s.substr(start_index, end_index - start_index + 1);
+    } else {
+      return s.substr(0, end_index + 1);
+    }
+  } else if (!s.empty() && ((s[0] == ' ') || (s[0] == '\t') || (s[0] == '\r') || (s[0] == '\n'))) {
+    return StrT{}; // String is entirely whitespace
+  } else {
+    return s;
+  }
+}
+
+template <typename IntT, typename StrT>
+IntT int_for_string_view(StrT s) {
+  if (s.starts_with("+")) {
+    s = s.substr(1);
+  }
+  int base = 10;
+  bool negative = false;
+  if (s.starts_with("-0x") || s.starts_with("-0X")) {
+    s = s.substr(3);
+    base = 16;
+    negative = true;
+  } else if (s.starts_with("0x") || s.starts_with("0X")) {
+    s = s.substr(2);
+    base = 16;
+  }
+
+  IntT value;
+  auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), value, base);
+
+  if (ec == std::errc::invalid_argument || ptr != s.data() + s.size()) {
+    throw std::invalid_argument("invalid number");
+  }
+  if (ec == std::errc::result_out_of_range) {
+    throw std::out_of_range("number out of range");
+  }
+
+  return negative ? (-value) : value;
 }
 
 enum StripCommentsFlag : uint8_t {
@@ -412,7 +480,7 @@ enum FormatDataStringFlags {
   HEX_ONLY = 0x0001,
 };
 
-std::string parse_data_string(const std::string& s, std::string* mask = nullptr, uint64_t flags = 0);
+std::string parse_data_string(std::string_view s, std::string* mask = nullptr, uint64_t flags = 0);
 std::string format_data_string(std::string_view data, std::string_view mask, uint64_t flags = 0);
 std::string format_data_string(std::string_view data, uint64_t flags = 0);
 std::string format_data_string(const void* data, size_t size, const void* mask = nullptr, uint64_t flags = 0);

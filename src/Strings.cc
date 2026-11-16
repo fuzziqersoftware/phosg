@@ -563,10 +563,11 @@ static inline void add_mask_bits(std::string* mask, bool mask_enabled, size_t nu
   mask->append(num_bytes, mask_enabled ? '\xFF' : '\x00');
 }
 
-std::string parse_data_string(const std::string& s, std::string* mask, uint64_t flags) {
+std::string parse_data_string(std::string_view s, std::string* mask, uint64_t flags) {
   bool allow_files = flags & ParseDataFlags::ALLOW_FILES;
 
-  const char* in = s.c_str();
+  const char* in = s.data();
+  const char* in_end = s.data() + s.size();
 
   std::string data;
   if (mask) {
@@ -589,7 +590,7 @@ std::string parse_data_string(const std::string& s, std::string* mask, uint64_t 
   bool big_endian = false;
   bool mask_enabled = true;
   std::string filename;
-  while (in[0]) {
+  while (in < in_end) {
     bool read_nybble = 0;
 
     if (reading_comment) {
