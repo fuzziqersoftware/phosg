@@ -53,7 +53,7 @@ void parallel_default_progress_fn(IntT start_value, IntT end_value, IntT current
 }
 
 template <typename IntT, typename FnT>
-  requires(std::is_invocable_r_v<bool, FnT, IntT, size_t>)
+requires(std::is_invocable_r_v<bool, FnT, IntT, size_t>)
 void parallel_thread_fn(
     FnT& fn, std::atomic<IntT>& current_value, std::atomic<IntT>& result_value, IntT end_value, size_t thread_num) {
   IntT v;
@@ -72,9 +72,9 @@ void parallel_thread_fn(
 // multiple calls to fn return true, it is not guaranteed which of those values is returned (it is often, but not
 // always, the lowest one).
 template <typename IntT = uint64_t, typename FnT, typename ProgressFnT = void (*)(IntT, IntT, IntT, uint64_t)>
-  requires(
-      std::is_invocable_r_v<bool, FnT, IntT, size_t> &&
-      std::is_invocable_v<ProgressFnT, IntT, IntT, IntT, uint64_t>)
+requires(
+    std::is_invocable_r_v<bool, FnT, IntT, size_t> &&
+    std::is_invocable_v<ProgressFnT, IntT, IntT, IntT, uint64_t>)
 IntT parallel(
     FnT&& fn,
     IntT start_value,
@@ -118,14 +118,14 @@ IntT parallel(
 // This is a bit of a hack, but it allows us to implement a shorthand for suppressing the default status reporting by
 // passing nullptr for the status function (even though it's not a callable according to the `requires` condition).
 template <typename IntT = uint64_t, typename FnT>
-  requires(std::is_invocable_r_v<bool, FnT, IntT, size_t>)
+requires(std::is_invocable_r_v<bool, FnT, IntT, size_t>)
 IntT parallel(FnT&& fn, IntT start_value, IntT end_value, size_t num_threads, std::nullptr_t) {
   return parallel<IntT, FnT>(
       std::forward<FnT>(fn), start_value, end_value, num_threads, parallel_noop_progress_fn<IntT>, false);
 }
 
 template <typename IntT, typename FnT>
-  requires(std::is_invocable_r_v<bool, FnT, IntT, size_t>)
+requires(std::is_invocable_r_v<bool, FnT, IntT, size_t>)
 void parallel_blocks_thread_fn(
     FnT& fn,
     std::atomic<IntT>& current_value,
@@ -154,9 +154,9 @@ void parallel_blocks_thread_fn(
 // However, this would be invalid:
 //   start_value = 0x0000004F, end_value = 0x10000059, block_size = 0x10000
 template <typename IntT = uint64_t, typename FnT, typename ProgressFnT = void (*)(IntT, IntT, IntT, uint64_t)>
-  requires(
-      std::is_invocable_r_v<bool, FnT, IntT, size_t> &&
-      std::is_invocable_v<ProgressFnT, IntT, IntT, IntT, uint64_t>)
+requires(
+    std::is_invocable_r_v<bool, FnT, IntT, size_t> &&
+    std::is_invocable_v<ProgressFnT, IntT, IntT, IntT, uint64_t>)
 IntT parallel_blocks(
     FnT&& fn,
     IntT start_value,
@@ -204,7 +204,7 @@ IntT parallel_blocks(
 }
 
 template <typename IntT = uint64_t, typename FnT>
-  requires(std::is_invocable_r_v<bool, FnT, IntT, size_t>)
+requires(std::is_invocable_r_v<bool, FnT, IntT, size_t>)
 IntT parallel_blocks(
     FnT&& fn, IntT start_value, IntT end_value, IntT block_size, size_t num_threads, std::nullptr_t) {
   return parallel_blocks<IntT, FnT>(
@@ -214,9 +214,9 @@ IntT parallel_blocks(
 // Like parallel_blocks, but returns all values for which fn returned true. (Unlike the other parallel functions, this
 // one does not return early.)
 template <typename IntT = uint64_t, typename RetT = std::unordered_set<IntT>, typename FnT, typename ProgressFnT = void (*)(IntT, IntT, IntT, uint64_t)>
-  requires(
-      std::is_invocable_r_v<bool, FnT, IntT, size_t> &&
-      std::is_invocable_v<ProgressFnT, IntT, IntT, IntT, uint64_t>)
+requires(
+    std::is_invocable_r_v<bool, FnT, IntT, size_t> &&
+    std::is_invocable_v<ProgressFnT, IntT, IntT, IntT, uint64_t>)
 RetT parallel_blocks_multi(
     FnT&& fn,
     IntT start_value,
@@ -249,7 +249,7 @@ RetT parallel_blocks_multi(
 }
 
 template <typename IntT = uint64_t, typename RetT = std::unordered_set<IntT>, typename FnT>
-  requires(std::is_invocable_r_v<bool, FnT, IntT, size_t>)
+requires(std::is_invocable_r_v<bool, FnT, IntT, size_t>)
 std::unordered_set<IntT> parallel_blocks_multi(
     FnT&& fn, IntT start_value, IntT end_value, IntT block_size, size_t num_threads, std::nullptr_t) {
   return parallel_blocks_multi<IntT, RetT, FnT>(
@@ -261,11 +261,11 @@ std::unordered_set<IntT> parallel_blocks_multi(
 // to the value for which fn first returns true (which is usually, but not always, the first one in the range) and
 // stops iterating early when that happens. If fn never returns true, this function returns null.
 template <std::ranges::sized_range RangeT, typename FnT>
-  requires(
-      std::ranges::input_range<RangeT> &&
-      std::ranges::sized_range<RangeT> &&
-      (std::is_invocable_r_v<bool, FnT&, std::ranges::range_reference_t<RangeT>, size_t> ||
-          std::is_invocable_r_v<void, FnT&, std::ranges::range_reference_t<RangeT>, size_t>))
+requires(
+    std::ranges::input_range<RangeT> &&
+    std::ranges::sized_range<RangeT> &&
+    (std::is_invocable_r_v<bool, FnT&, std::ranges::range_reference_t<RangeT>, size_t> ||
+        std::is_invocable_r_v<void, FnT&, std::ranges::range_reference_t<RangeT>, size_t>))
 std::ranges::range_value_t<RangeT>* parallel_range(RangeT&& range, FnT&& fn, size_t num_threads = 0) {
   if (num_threads == 0) {
     num_threads = std::max<size_t>(1, std::thread::hardware_concurrency());

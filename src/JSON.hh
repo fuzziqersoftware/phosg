@@ -5,9 +5,12 @@
 #include <compare>
 #include <exception>
 #include <map>
+#include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <variant>
 #include <vector>
 
@@ -30,11 +33,18 @@ public:
 
 private:
   template <typename T>
-  inline static constexpr bool is_non_null_trivial_primitive_v = std::is_integral_v<T> || std::is_floating_point_v<T> || std::is_same_v<T, bool>;
+  static constexpr bool is_non_null_trivial_primitive_v =
+      std::is_enum_v<T> ||
+      std::is_integral_v<T> ||
+      std::is_floating_point_v<T> ||
+      std::is_same_v<T, bool> ||
+      std::is_same_v<T, std::vector<bool>::reference> ||
+      std::is_same_v<T, std::vector<bool>::const_reference>;
   template <typename T>
-  inline static constexpr bool is_primitive_v = std::is_same_v<T, std::nullptr_t> || std::is_integral_v<T> || std::is_floating_point_v<T> || std::is_same_v<T, bool> || std::is_same_v<T, std::string>;
+  static constexpr bool is_non_null_primitive_v =
+      is_non_null_trivial_primitive_v<T> || std::is_same_v<T, std::string>;
   template <typename T>
-  inline static constexpr bool is_non_null_primitive_v = std::is_integral_v<T> || std::is_floating_point_v<T> || std::is_same_v<T, bool> || std::is_same_v<T, std::string>;
+  static constexpr bool is_primitive_v = std::is_same_v<T, std::nullptr_t> || is_non_null_primitive_v<T>;
 
 public:
   // Thrown when JSON can't be parsed (note that std::out_of_range may also be thrown if the JSON contains an
@@ -64,71 +74,97 @@ public:
   static JSON parse(const char* s, size_t size, bool disable_extensions = false, ssize_t max_depth = -1);
   static JSON parse(const std::string& s, bool disable_extensions = false, ssize_t max_depth = -1);
 
-  // Because the statement `JSON v = {};` is ambiguous, these functions exist to explicitly construct an empty list or
-  // dictionary.
-  static inline JSON list() {
-    return JSON(std::vector<std::unique_ptr<JSON>>());
-  }
-  static inline JSON list(std::initializer_list<JSON> values) {
-    list_type v;
-    v.reserve(values.size());
-    for (const auto& item : values) {
-      v.emplace_back(new JSON(item));
-    }
-    return JSON(std::move(v));
-  }
-  static inline JSON dict() {
-    return JSON(std::unordered_map<std::string, std::unique_ptr<JSON>>());
-  }
-  static inline JSON dict(std::initializer_list<std::pair<const std::string, JSON>> values) {
-    dict_type v;
-    for (const auto& item : values) {
-      v.emplace(item.first, new JSON(item.second));
-    }
-    return JSON(std::move(v));
-  }
+  // Constructors
 
-  // Primitive type constructors
-  JSON(); // null
-  JSON(std::nullptr_t);
-  JSON(bool x);
-  JSON(const char* x);
-  JSON(const char* x, size_t size);
-  JSON(const std::string& x);
-  JSON(std::string&& x);
-  JSON(int64_t x);
-  JSON(double x);
+  JSON() : value(nullptr) {}
+  JSON(std::nullptr_t) : value(nullptr) {}
 
-  template <typename T>
-  requires(std::is_integral_v<T>)
-  JSON(T x) : JSON(static_cast<int64_t>(x)) {}
+  JSON(bool v) : value(v) {}
 
-  template <typename T>
-  requires(std::is_enum_v<T>)
+  template <typename T> requires(std::is_integral_v<T> && !std::is_same_v<T, bool>)
+  JSON(T x) : value(static_cast<int64_t>(x)) {}
+  template <typename T> requires(std::is_enum_v<T>)
   JSON(T x) : JSON(name_for_enum<T>(x)) {}
 
-  // List constructors
-  template <typename T>
-  JSON(const std::vector<T>& x) {
-    list_type v;
-    v.reserve(x.size());
-    for (const auto& item : x) {
-      v.emplace_back(new JSON(item));
+  JSON(double v) : value(v) {}
+
+  JSON(const char* v) : value(std::string{v}) {}
+  JSON(const char* v, size_t size) : value(std::string{v, size}) {}
+  JSON(const std::string& v) : value(v) {}
+  JSON(std::string&& v) : value(std::move(v)) {}
+
+  JSON(list_type&& x) : value(std::move(x)) {}
+  template <std::ranges::input_range R, typename... ArgTs>
+  requires(!MapLike<R> &&
+      !requires(const R& obj, ArgTs&&... args) {{ obj.json(std::forward<ArgTs>(args)...) } -> std::convertible_to<phosg::JSON>; })
+  JSON(const R& values, const ArgTs&... args) {
+    auto& ret = this->value.emplace<list_type>();
+    if constexpr (requires { values.size(); }) {
+      ret.reserve(values.size());
     }
-    this->value = std::move(v);
+    for (const auto& item : values) {
+      if constexpr (is_unique_ptr_v<std::ranges::range_value_t<R>> || is_shared_ptr_v<std::ranges::range_value_t<R>>) {
+        ret.emplace_back(item ? std::make_unique<JSON>(*item, args...) : nullptr);
+      } else {
+        ret.emplace_back(std::make_unique<JSON>(item, args...));
+      }
+    }
+  }
+  template <typename R, typename... ArgTs>
+  requires(!std::ranges::range<R> &&
+      ArrayLike<R> &&
+      !requires(const R& obj, ArgTs&&... args) {{ obj.json(std::forward<ArgTs>(args)...) } -> std::convertible_to<phosg::JSON>; })
+  JSON(const R& values, const ArgTs&... args) {
+    auto& ret = this->value.emplace<list_type>();
+    ret.reserve(values.size());
+    for (size_t z = 0; z < values.size(); z++) {
+      if constexpr (is_unique_ptr_v<typename R::value_type> || is_shared_ptr_v<typename R::value_type>) {
+        ret.emplace_back(values[z] ? std::make_unique<JSON>(*values[z], args...) : nullptr);
+      } else {
+        ret.emplace_back(std::make_unique<JSON>(values[z], args...));
+      }
+    }
   }
 
-  // Dict constructors
-  JSON(std::initializer_list<std::pair<const char*, JSON>> values);
-  JSON(std::initializer_list<std::pair<const std::string, JSON>> values);
-  template <typename T>
-  requires(is_primitive_v<T>)
-  JSON(const std::unordered_map<std::string, T>& x) {
-    dict_type v;
-    for (const auto& item : x) {
-      v.emplace(item.first, new JSON(item.second));
+  JSON(dict_type&& x) : value(std::move(x)) {}
+  template <MapLike M, typename... ArgTs>
+  requires(!requires(const M& obj, ArgTs&&... args) {{ obj.json(std::forward<ArgTs>(args)...) } -> std::convertible_to<phosg::JSON>; })
+  JSON(const M& values, const ArgTs&... args) {
+    auto& ret = this->value.emplace<dict_type>();
+    for (const auto& [k, v] : values) {
+      if constexpr (is_unique_ptr_v<typename M::mapped_type> || is_shared_ptr_v<typename M::mapped_type>) {
+        ret.emplace(JSON::implicit_key_to_json(k), std::make_unique<JSON>(*v, args...));
+      } else {
+        ret.emplace(JSON::implicit_key_to_json(k), std::make_unique<JSON>(v, args...));
+      }
     }
-    this->value = std::move(v);
+  }
+
+  template <typename T, typename... ArgTs>
+  requires(requires(const T& obj, ArgTs&&... args) {{ obj.json(std::forward<ArgTs>(args)...) } -> std::convertible_to<phosg::JSON>; })
+  JSON(const T& obj, ArgTs&&... args) {
+    *this = obj.json(std::forward<ArgTs>(args)...);
+  }
+
+  static inline JSON list() {
+    return JSON(list_type{});
+  }
+  static JSON list(std::initializer_list<JSON> values) {
+    list_type ret;
+    for (const auto& v : values) {
+      ret.emplace_back(std::make_unique<JSON>(v));
+    }
+    return JSON(std::move(ret));
+  }
+  static inline JSON dict() {
+    return JSON(dict_type{});
+  }
+  static JSON dict(std::initializer_list<std::pair<const char*, JSON>> values) {
+    dict_type ret;
+    for (const auto& [k, v] : values) {
+      ret.emplace(k, std::make_unique<JSON>(v));
+    }
+    return JSON(std::move(ret));
   }
 
   // Copy/move constructors
@@ -363,15 +399,173 @@ public:
   // implicit conversion occurred, the caller can use is_int()/is_float(). This is designed this way because JSON does
   // not differentiate between integers and floating-point numbers; the separate types are an extension implemented in
   // this library in order to support precise values for the full range of 64-bit integers.
-  bool as_bool() const;
-  int64_t as_int() const;
-  double as_float() const;
-  std::string& as_string();
-  const std::string& as_string() const;
-  list_type& as_list();
-  const list_type& as_list() const;
-  dict_type& as_dict();
-  const dict_type& as_dict() const;
+  bool as_bool() const { return this->as<bool>(); }
+  int64_t as_int() const { return this->as<int64_t>(); }
+  double as_float() const { return this->as<double>(); }
+  std::string& as_string() { return this->as<std::string>(); }
+  const std::string& as_string() const { return this->as<std::string>(); }
+  list_type& as_list() { return this->as<list_type>(); }
+  const list_type& as_list() const { return this->as<list_type>(); }
+  dict_type& as_dict() { return this->as<dict_type>(); }
+  const dict_type& as_dict() const { return this->as<dict_type>(); }
+
+  // Destructuring templates
+  template <typename T> requires(std::is_same_v<T, phosg::JSON>)
+  T& as() {
+    return *this;
+  }
+  template <typename T> requires(std::is_same_v<T, phosg::JSON>)
+  const T& as() const {
+    return *this;
+  }
+  template <typename T> requires(std::is_same_v<T, bool>)
+  T as() const {
+    if (!this->is_bool()) {
+      throw type_error("JSON value cannot be accessed as a bool");
+    }
+    return std::get<bool>(this->value);
+  }
+  template <typename T> requires(std::is_integral_v<T> && !std::is_same_v<T, bool>)
+  T as() const {
+    if (this->is_int()) {
+      return std::get<int64_t>(this->value);
+    } else if (this->is_float()) {
+      return std::get<double>(this->value);
+    } else {
+      throw type_error("JSON value cannot be accessed as an int");
+    }
+  }
+  template <typename T> requires(std::is_floating_point_v<T>)
+  T as() const {
+    if (this->is_int()) {
+      return std::get<int64_t>(this->value);
+    } else if (this->is_float()) {
+      return std::get<double>(this->value);
+    } else {
+      throw type_error("JSON value cannot be accessed as a float");
+    }
+  }
+  template <typename T> requires(std::is_same_v<T, std::string>)
+  T& as() {
+    if (!this->is_string()) {
+      throw type_error("JSON value cannot be accessed as a string");
+    }
+    return std::get<std::string>(this->value);
+  }
+  template <typename T> requires(std::is_same_v<T, std::string>)
+  const T& as() const {
+    if (!this->is_string()) {
+      throw type_error("JSON value cannot be accessed as a string");
+    }
+    return std::get<std::string>(this->value);
+  }
+  template <typename T> requires(std::is_same_v<T, list_type>)
+  T& as() {
+    if (!this->is_list()) {
+      throw type_error("JSON value cannot be accessed as a list");
+    }
+    return std::get<list_type>(this->value);
+  }
+  template <typename T> requires(std::is_same_v<T, list_type>)
+  const T& as() const {
+    if (!this->is_list()) {
+      throw type_error("JSON value cannot be accessed as a list");
+    }
+    return std::get<list_type>(this->value);
+  }
+  template <typename T> requires(std::is_same_v<T, dict_type>)
+  T& as() {
+    if (!this->is_dict()) {
+      throw type_error("JSON value cannot be accessed as a dict");
+    }
+    return std::get<dict_type>(this->value);
+  }
+  template <typename T> requires(std::is_same_v<T, dict_type>)
+  const T& as() const {
+    if (!this->is_dict()) {
+      throw type_error("JSON value cannot be accessed as a dict");
+    }
+    return std::get<dict_type>(this->value);
+  }
+
+  template <WritableVectorLike VecT, typename... ArgTs> requires(!std::is_same_v<VecT, list_type>)
+  VecT as(const ArgTs&... args) const {
+    using T = VecT::value_type;
+    VecT ret;
+    const auto& list = this->as_list();
+    if constexpr (requires { ret.reserve(list.size()); }) {
+      ret.reserve(list.size());
+    }
+    for (const auto& item : list) {
+      ret.emplace_back(item->as<T, ArgTs...>(args...));
+    }
+    return ret;
+  }
+  template <WritableSetLike SetT, typename... ArgTs> requires(!WritableMapLike<SetT>)
+  SetT as(const ArgTs&... args) const {
+    using T = SetT::value_type;
+    SetT ret;
+    const auto& list = this->as_list();
+    for (const auto& item : list) {
+      ret.emplace(item->as<T, ArgTs...>(args...));
+    }
+    return ret;
+  }
+  template <ArrayLike ArrT, typename... ArgTs> requires(!WritableVectorLike<ArrT> && !WritableSetLike<ArrT>)
+  ArrT as(const ArgTs&... args) const {
+    using T = ArrT::value_type;
+    ArrT ret;
+    const auto& list = this->as_list();
+    if (list.size() != ret.size()) {
+      throw std::runtime_error(std::format(
+          "List length is incorrect (expected {} items, received {} items)", ret.size(), list.size()));
+    }
+    for (size_t z = 0; z < ret.size(); z++) {
+      ret[z] = list[z]->as<T, ArgTs...>(args...);
+    }
+    return ret;
+  }
+  template <WritableMapLike MapT, typename... ArgTs> requires(!std::is_same_v<MapT, dict_type>)
+  MapT as(const ArgTs&... args) const {
+    using K = MapT::key_type;
+    using V = MapT::mapped_type;
+    MapT ret;
+    for (const auto& [k, v] : this->as_dict()) {
+      ret.emplace(JSON::implicit_json_to_key<K>(k), v->as<V, ArgTs...>(args...));
+    }
+    return ret;
+  }
+  template <PairOrTuple T>
+  T as() const {
+    const auto& list = this->as_list();
+    if (list.size() != std::tuple_size_v<T>) {
+      throw std::runtime_error(std::format(
+          "List length is incorrect (expected {} items, received {} items)", std::tuple_size_v<T>, list.size()));
+    }
+    return [&]<size_t... I>(std::index_sequence<I...>) {
+      return T{this->as_list()[I]->template as<std::tuple_element_t<I, T>>()...};
+    }(std::make_index_sequence<std::tuple_size_v<T>>{});
+  }
+  template <typename T, typename... ArgTs> requires(is_unique_ptr_v<T>)
+  T as(const ArgTs&... args) const {
+    return std::make_unique<typename T::element_type>(this->as<typename T::element_type>(args...));
+  }
+  template <typename T, typename... ArgTs> requires(is_shared_ptr_v<T>)
+  T as(const ArgTs&... args) const {
+    return std::make_shared<typename T::element_type>(this->as<typename T::element_type>(args...));
+  }
+  template <typename T, typename... ArgTs> requires(std::constructible_from<T, const phosg::JSON&, const ArgTs&...>)
+  T as(const ArgTs&... args) const {
+    return T(*this, args...);
+  }
+  template <typename T, typename... ArgTs> requires(requires(const JSON& v, const ArgTs&... args) { T::from_json(v, args...); })
+  T as(const ArgTs&... args) const {
+    return T::from_json(*this, args...);
+  }
+  template <typename T> requires(std::is_enum_v<T>)
+  T as() const {
+    return phosg::enum_for_name<T>(this->as<std::string>());
+  }
 
   // Type inspectors
   inline bool is_null() const {
@@ -460,8 +654,35 @@ private:
     return holds_alternative<T>(this->value);
   }
 
-  JSON(list_type&& x);
-  JSON(dict_type&& x);
+  template <typename T> requires(requires(const T& k) { k.str(); })
+  static std::string implicit_key_to_json(const T& k) {
+    return k.str();
+  }
+  template <typename T> requires(std::is_integral_v<T>)
+  static std::string implicit_key_to_json(const T& k) {
+    return std::format("{:d}", k);
+  }
+  template <typename T> requires(std::is_same_v<T, std::string>)
+  static std::string implicit_key_to_json(const T& k) {
+    return k;
+  }
+  template <typename T> requires(std::is_enum_v<T>)
+  static std::string implicit_key_to_json(const T& k) {
+    return name_for_enum<T>(k);
+  }
+
+  template <typename T> requires(std::is_integral_v<T>)
+  static T implicit_json_to_key(const std::string& k) {
+    return std::stoll(k, nullptr, 0);
+  }
+  template <typename T> requires(std::is_same_v<T, std::string>)
+  static T implicit_json_to_key(const std::string& k) {
+    return k;
+  }
+  template <typename T> requires(std::is_enum_v<T>)
+  static T implicit_json_to_key(const std::string& k) {
+    return enum_for_name<T>(k);
+  }
 
   std::variant<std::nullptr_t, bool, int64_t, double, std::string, list_type, dict_type> value;
 };

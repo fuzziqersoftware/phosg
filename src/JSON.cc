@@ -471,32 +471,6 @@ std::string JSON::serialize(uint32_t options, size_t indent_level) const {
   }
 }
 
-JSON::JSON() : value(nullptr) {}
-
-JSON::JSON(std::nullptr_t) : value(nullptr) {}
-
-JSON::JSON(bool x) : value(x) {}
-
-JSON::JSON(const char* s) {
-  this->value = std::string(s);
-}
-
-JSON::JSON(const char* s, size_t size) {
-  this->value = std::string(s, size);
-}
-
-JSON::JSON(const std::string& x) : value(x) {}
-
-JSON::JSON(std::string&& x) : value(std::move(x)) {}
-
-JSON::JSON(int64_t x) : value(x) {}
-
-JSON::JSON(double x) : value(x) {}
-
-JSON::JSON(list_type&& x) : value(std::move(x)) {}
-
-JSON::JSON(dict_type&& x) : value(std::move(x)) {}
-
 JSON::JSON(const JSON& rhs) : value(nullptr) {
   this->operator=(rhs);
 }
@@ -708,75 +682,6 @@ const JSON& JSON::at(size_t index) const {
     throw std::out_of_range("JSON array index out of bounds");
   }
   return *list[index];
-}
-
-JSON::dict_type& JSON::as_dict() {
-  if (!this->is_dict()) {
-    throw type_error("JSON value cannot be accessed as a dict");
-  }
-  return std::get<dict_type>(this->value);
-}
-
-const JSON::dict_type& JSON::as_dict() const {
-  if (!this->is_dict()) {
-    throw type_error("JSON value cannot be accessed as a dict");
-  }
-  return std::get<dict_type>(this->value);
-}
-
-JSON::list_type& JSON::as_list() {
-  if (!this->is_list()) {
-    throw type_error("JSON value cannot be accessed as a list");
-  }
-  return std::get<list_type>(this->value);
-}
-
-const JSON::list_type& JSON::as_list() const {
-  if (!this->is_list()) {
-    throw type_error("JSON value cannot be accessed as a list");
-  }
-  return std::get<list_type>(this->value);
-}
-
-int64_t JSON::as_int() const {
-  if (this->is_int()) {
-    return std::get<int64_t>(this->value);
-  } else if (this->is_float()) {
-    return std::get<double>(this->value);
-  } else {
-    throw type_error("JSON value cannot be accessed as an int");
-  }
-}
-
-double JSON::as_float() const {
-  if (this->is_int()) {
-    return std::get<int64_t>(this->value);
-  } else if (this->is_float()) {
-    return std::get<double>(this->value);
-  } else {
-    throw type_error("JSON value cannot be accessed as a float");
-  }
-}
-
-std::string& JSON::as_string() {
-  if (!this->is_string()) {
-    throw type_error("JSON value cannot be accessed as a string");
-  }
-  return std::get<std::string>(this->value);
-}
-
-const std::string& JSON::as_string() const {
-  if (!this->is_string()) {
-    throw type_error("JSON value cannot be accessed as a string");
-  }
-  return std::get<std::string>(this->value);
-}
-
-bool JSON::as_bool() const {
-  if (!this->is_bool()) {
-    throw type_error("JSON value cannot be accessed as a bool");
-  }
-  return std::get<bool>(this->value);
 }
 
 size_t JSON::size() const {
