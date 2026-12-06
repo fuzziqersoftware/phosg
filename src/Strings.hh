@@ -318,9 +318,12 @@ std::vector<std::string> split_args(std::string_view s);
 template <typename ItemContainerT, typename DelimiterT>
 std::string join(const ItemContainerT& items, DelimiterT& delim) {
   std::string ret;
+  bool add_delim = false;
   for (const auto& item : items) {
-    if (!ret.empty()) {
+    if (add_delim) {
       ret += delim;
+    } else {
+      add_delim = true;
     }
     ret += item;
   }
