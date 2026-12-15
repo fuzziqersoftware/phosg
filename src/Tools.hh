@@ -340,4 +340,6 @@ struct EnumRange {
   }
 };
 
+bool prompt_yes_no(std::string_view prompt);
+
 } // namespace phosg
