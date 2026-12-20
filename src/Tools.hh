@@ -257,7 +257,7 @@ std::unordered_set<IntT> parallel_blocks_multi(
 }
 
 // The main parallel implementation uses integer indexes and blocks for efficiency; however, this means it can only
-// support random access ranges. To support those, we implement them separately here. This function returns a pointer
+// support random access ranges. To support others, we implement them separately here. This function returns a pointer
 // to the value for which fn first returns true (which is usually, but not always, the first one in the range) and
 // stops iterating early when that happens. If fn never returns true, this function returns null.
 template <std::ranges::sized_range RangeT, typename FnT>

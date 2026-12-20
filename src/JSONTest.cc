@@ -874,6 +874,16 @@ int main(int, char**) {
     expect_eq((phosg::JSON{values, 2}.serialize(flags)), "{\"value:0\":0.0,\"value:1\":2.0,\"value:32000\":64000.0}");
   }
 
+  phosg::log_info_f("-- pair/tuple packing");
+  {
+    std::pair<int, std::string> p = std::make_pair(3, "three");
+    std::tuple<int, std::string, bool> t = std::make_tuple(4, "four", true);
+    phosg::JSON p_json(p);
+    phosg::JSON t_json(t);
+    expect_eq(p_json.serialize(), "[3,\"three\"]");
+    expect_eq(t_json.serialize(), "[4,\"four\",true]");
+  }
+
   phosg::log_info_f("-- pair unpacking");
   {
     auto list = phosg::JSON::list({3, "str"});

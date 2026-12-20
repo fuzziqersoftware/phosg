@@ -140,6 +140,15 @@ public:
     }
   }
 
+  template <PairOrTuple T>
+  JSON(const T& v) {
+    auto& ret = this->value.emplace<list_type>();
+    ret.reserve(std::tuple_size_v<T>);
+    [&]<size_t... I>(std::index_sequence<I...>) {
+      ((ret.emplace_back(std::make_unique<phosg::JSON>(std::get<I>(v)))), ...);
+    }(std::make_index_sequence<std::tuple_size_v<T>>{});
+  }
+
   template <typename T, typename... ArgTs>
   requires(requires(const T& obj, ArgTs&&... args) {{ obj.json(std::forward<ArgTs>(args)...) } -> std::convertible_to<phosg::JSON>; })
   JSON(const T& obj, ArgTs&&... args) {
