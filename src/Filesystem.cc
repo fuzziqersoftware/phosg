@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <filesystem>
 #include <format>
 #include <functional>
 #include <memory>
@@ -41,6 +42,14 @@ io_error::io_error(int fd)
 
 io_error::io_error(int fd, std::string_view what)
     : runtime_error(std::format("io error on fd {}: {}", fd, what)), error(-1) {}
+
+std::set<std::string> list_directory(std::string_view path) {
+  std::set<std::string> ret;
+  for (const auto& item : std::filesystem::directory_iterator(path)) {
+    ret.emplace(item.path().filename().string());
+  }
+  return ret;
+}
 
 std::string_view basename(std::string_view filename) {
   size_t slash_pos = filename.rfind('/');

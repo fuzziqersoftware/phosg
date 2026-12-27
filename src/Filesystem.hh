@@ -16,6 +16,7 @@
 
 #include <format>
 #include <memory>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -43,6 +44,8 @@ public:
 
   int error;
 };
+
+std::set<std::string> list_directory(std::string_view path);
 
 std::string_view basename(std::string_view filename);
 std::string_view dirname(std::string_view filename);

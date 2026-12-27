@@ -2,6 +2,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <filesystem>
 #include <string>
 
 #include "Arguments.hh"
@@ -25,6 +26,75 @@ Options:\n\
 \n");
 }
 
+bool diff_items(
+    std::string_view filename1,
+    std::string_view filename2,
+    size_t context_lines,
+    size_t base_offset,
+    bool use_color,
+    bool allow_stdin) {
+  enum class FileType {
+    FILE = 0,
+    DIRECTORY,
+    MISSING,
+  };
+  FileType type1 = std::filesystem::is_directory(filename1)
+      ? FileType::DIRECTORY
+      : std::filesystem::exists(filename1)
+      ? FileType::FILE
+      : FileType::MISSING;
+  FileType type2 = std::filesystem::is_directory(filename2)
+      ? FileType::DIRECTORY
+      : std::filesystem::exists(filename2)
+      ? FileType::FILE
+      : FileType::MISSING;
+
+  if (type1 == type2) {
+    if (type1 == FileType::DIRECTORY) {
+      auto dir1_items = phosg::list_directory(filename1);
+      auto dir2_items = phosg::list_directory(filename2);
+      auto all_items = dir1_items;
+      all_items.insert(dir2_items.begin(), dir2_items.end());
+      bool ret = true;
+      for (const auto& item : all_items) {
+        ret = diff_items(std::format("{}/{}", filename1, item), std::format("{}/{}", filename2, item), context_lines, base_offset, use_color, false) && ret;
+      }
+      phosg::fwrite_fmt(stdout, "... ({}) {} vs. {}\n", ret ? "same" : "different", filename1, filename2);
+      return ret;
+
+    } else if (type1 == FileType::FILE) {
+      std::string data1 = (allow_stdin && (filename1 == "-")) ? phosg::read_all(stdin) : phosg::load_file(filename1);
+      std::string data2 = (allow_stdin && (filename2 == "-")) ? phosg::read_all(stdin) : phosg::load_file(filename2);
+      bool ret = phosg::print_binary_diff(
+          stdout, data1.data(), data1.size(), data2.data(), data2.size(), use_color, context_lines, base_offset);
+      phosg::fwrite_fmt(stdout, "... ({}) {} vs. {}\n", ret ? "same" : "different", filename1, filename2);
+      return ret;
+
+    } else if (type1 == FileType::MISSING) {
+      phosg::fwrite_fmt(stdout, "... (same) Neither {} nor {} exists\n", filename1, filename2);
+      return true;
+    }
+
+  } else if (type1 == FileType::MISSING) {
+    phosg::fwrite_fmt(stdout, "... (different) {} does not exist, but {} exists\n", filename1, filename2);
+    return false;
+
+  } else if (type2 == FileType::MISSING) {
+    phosg::fwrite_fmt(stdout, "... (different) {} exists, but {} does not exist\n", filename1, filename2);
+    return false;
+
+  } else if (type1 == FileType::DIRECTORY) {
+    phosg::fwrite_fmt(stdout, "... (different) {} is a directory, but {} is not a directory\n", filename1, filename2);
+    return false;
+
+  } else if (type2 == FileType::DIRECTORY) {
+    phosg::fwrite_fmt(stdout, "... (different) {} is not a directory, but {} is a directory\n", filename1, filename2);
+    return false;
+  }
+
+  throw std::logic_error("Unhandled file type case");
+}
+
 int main(int argc, char** argv) {
   phosg::Arguments args(argv, argc);
   if (args.get<bool>("help")) {
@@ -46,13 +116,8 @@ int main(int argc, char** argv) {
   } else {
     use_color = isatty(fileno(stdout));
   }
+
   size_t context_lines = args.get<size_t>("context", 3);
   uint64_t base_offset = args.get<uint64_t>("start-address", 0, phosg::Arguments::IntFormat::HEX);
-
-  std::string data1 = (filename1 == "-") ? phosg::read_all(stdin) : phosg::load_file(filename1);
-  std::string data2 = (filename2 == "-") ? phosg::read_all(stdin) : phosg::load_file(filename2);
-
-  bool is_identical = phosg::print_binary_diff(
-      stdout, data1.data(), data1.size(), data2.data(), data2.size(), use_color, context_lines, base_offset);
-  return is_identical ? 0 : 1;
+  return diff_items(filename1, filename2, context_lines, base_offset, use_color, true) ? 0 : 1;
 }
