@@ -1135,6 +1135,7 @@ T* data_at(std::string& s, size_t offset = 0) {
 
 size_t count_zeroes(const void* vdata, size_t size, size_t stride = 1);
 
+bool print_text_diff(FILE* stream, std::string_view a, std::string_view b, bool use_color, size_t context_lines = 3);
 bool print_binary_diff(
     FILE* stream,
     const void* data1v,

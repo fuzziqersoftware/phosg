@@ -16,6 +16,7 @@
 
 #include "Platform.hh"
 
+#include "Algorithms.hh"
 #include "Encoding.hh"
 #include "Filesystem.hh"
 #include "Process.hh"
@@ -419,6 +420,128 @@ void print_indent(FILE* stream, int indent_level) {
     fputc(' ', stream);
     fputc(' ', stream);
   }
+}
+
+static size_t line_add_cost(const std::string_view&) {
+  return 1;
+}
+static size_t line_delete_cost(const std::string_view&) {
+  return 1;
+}
+static size_t line_edit_cost(const std::string_view& prev, const std::string_view& curr) {
+  return (curr == prev) ? 0 : 5;
+}
+bool print_text_diff(FILE* stream, std::string_view a, std::string_view b, bool use_color, size_t context_lines) {
+  std::vector<std::string_view> lines_a = split_view(a, '\n');
+  std::vector<std::string_view> lines_b = split_view(b, '\n');
+  std::vector<EditAction> edits = compute_edit_path(
+      lines_a.data(), lines_a.size(), lines_b.data(), lines_b.size(), line_add_cost, line_delete_cost, line_edit_cost);
+  enforce_print_diff_ordering(edits);
+
+  // Compute visible regions from the edit path (consisting of all contiguous runs of non-EDIT actions)
+  struct VisibleRegion {
+    size_t a_line;
+    size_t b_line;
+    size_t add_count;
+    size_t delete_count;
+    size_t start_edit; // Inclusive
+    size_t end_edit; // NOT inclusive
+  };
+  std::vector<VisibleRegion> regions;
+  {
+    size_t a_line = 0, b_line = 0;
+    for (size_t z = 0; z < edits.size(); z++) {
+      auto action = edits[z];
+      if (action == EditAction::EDIT) {
+        a_line++;
+        b_line++;
+      } else {
+        if (!regions.empty() && (regions.back().end_edit == z)) {
+          regions.back().end_edit = z + 1;
+        } else {
+          regions.emplace_back(VisibleRegion{a_line, b_line, 0, 0, z, z + 1});
+        }
+        if (action == EditAction::ADD) {
+          regions.back().add_count++;
+          b_line++;
+        } else if (action == EditAction::DELETE) {
+          regions.back().delete_count++;
+          a_line++;
+        } else {
+          throw std::logic_error("Invalid edit action");
+        }
+      }
+    }
+  }
+
+  if ((context_lines > 0) && !regions.empty()) {
+    // Expand each region by the context line count
+    for (auto& region : regions) {
+      size_t start_delta = std::min<size_t>(region.start_edit, context_lines);
+      region.a_line -= start_delta;
+      region.b_line -= start_delta;
+      region.start_edit -= start_delta;
+      region.end_edit = std::min<size_t>(edits.size(), region.end_edit + context_lines);
+    }
+    // Merge overlapping regions
+    size_t write_offset = 1;
+    for (size_t read_offset = 1; read_offset < regions.size(); read_offset++) {
+      auto& prev_write_region = regions[write_offset - 1];
+      auto& read_region = regions[read_offset];
+      if (prev_write_region.end_edit >= read_region.start_edit) {
+        prev_write_region.add_count += read_region.add_count;
+        prev_write_region.delete_count += read_region.delete_count;
+        prev_write_region.end_edit = read_region.end_edit;
+      } else {
+        if (write_offset != read_offset) {
+          regions[write_offset] = read_region;
+        }
+        write_offset++;
+      }
+    }
+    regions.resize(write_offset);
+  }
+
+  for (auto& region : regions) {
+    if (use_color) {
+      print_color_escape(stream, TerminalFormat::FG_MAGENTA, TerminalFormat::BOLD, TerminalFormat::END);
+    }
+    fwrite_fmt(stream, "@@ -{},{} +{},{} @@\n",
+        region.a_line, region.end_edit - region.start_edit - region.add_count,
+        region.b_line, region.end_edit - region.start_edit - region.delete_count);
+    if (use_color) {
+      print_color_escape(stream, TerminalFormat::NORMAL, TerminalFormat::END);
+    }
+    for (size_t z = region.start_edit; z < region.end_edit; z++) {
+      EditAction action = edits[z];
+      switch (action) {
+        case EditAction::ADD:
+          if (use_color) {
+            print_color_escape(stream, TerminalFormat::FG_GREEN, TerminalFormat::BOLD, TerminalFormat::END);
+          }
+          fwrite_fmt(stream, "+{}\n", lines_b[region.b_line++]);
+          if (use_color) {
+            print_color_escape(stream, TerminalFormat::NORMAL, TerminalFormat::END);
+          }
+          break;
+        case EditAction::DELETE:
+          if (use_color) {
+            print_color_escape(stream, TerminalFormat::FG_RED, TerminalFormat::BOLD, TerminalFormat::END);
+          }
+          fwrite_fmt(stream, "-{}\n", lines_a[region.a_line++]);
+          if (use_color) {
+            print_color_escape(stream, TerminalFormat::NORMAL, TerminalFormat::END);
+          }
+          break;
+        case EditAction::EDIT:
+          fwrite_fmt(stream, " {}\n", lines_a[region.a_line++]);
+          region.b_line++;
+          break;
+      }
+    }
+  }
+
+  return !regions.empty();
 }
 
 bool print_binary_diff(

@@ -31,8 +31,9 @@ bool diff_items(
     std::string_view filename2,
     size_t context_lines,
     size_t base_offset,
+    bool use_text,
     bool use_color,
-    bool allow_stdin) {
+    bool is_root) {
   enum class FileType {
     FILE = 0,
     DIRECTORY,
@@ -57,17 +58,24 @@ bool diff_items(
       all_items.insert(dir2_items.begin(), dir2_items.end());
       bool ret = true;
       for (const auto& item : all_items) {
-        ret = diff_items(std::format("{}/{}", filename1, item), std::format("{}/{}", filename2, item), context_lines, base_offset, use_color, false) && ret;
+        ret = diff_items(std::format("{}/{}", filename1, item), std::format("{}/{}", filename2, item), context_lines, base_offset, use_text, use_color, false) && ret;
       }
       phosg::fwrite_fmt(stdout, "... ({}) {} vs. {}\n", ret ? "same" : "different", filename1, filename2);
       return ret;
 
     } else if (type1 == FileType::FILE) {
-      std::string data1 = (allow_stdin && (filename1 == "-")) ? phosg::read_all(stdin) : phosg::load_file(filename1);
-      std::string data2 = (allow_stdin && (filename2 == "-")) ? phosg::read_all(stdin) : phosg::load_file(filename2);
-      bool ret = phosg::print_binary_diff(
-          stdout, data1.data(), data1.size(), data2.data(), data2.size(), use_color, context_lines, base_offset);
-      phosg::fwrite_fmt(stdout, "... ({}) {} vs. {}\n", ret ? "same" : "different", filename1, filename2);
+      std::string data1 = (is_root && (filename1 == "-")) ? phosg::read_all(stdin) : phosg::load_file(filename1);
+      std::string data2 = (is_root && (filename2 == "-")) ? phosg::read_all(stdin) : phosg::load_file(filename2);
+      bool ret;
+      if (use_text) {
+        ret = phosg::print_text_diff(stdout, data1, data2, use_color, context_lines);
+      } else {
+        ret = phosg::print_binary_diff(
+            stdout, data1.data(), data1.size(), data2.data(), data2.size(), use_color, context_lines, base_offset);
+      }
+      if (!is_root) {
+        phosg::fwrite_fmt(stdout, "... ({}) {} vs. {}\n", ret ? "same" : "different", filename1, filename2);
+      }
       return ret;
 
     } else if (type1 == FileType::MISSING) {
@@ -117,7 +125,8 @@ int main(int argc, char** argv) {
     use_color = isatty(fileno(stdout));
   }
 
+  bool use_text = args.get<bool>("text");
   size_t context_lines = args.get<size_t>("context", 3);
   uint64_t base_offset = args.get<uint64_t>("start-address", 0, phosg::Arguments::IntFormat::HEX);
-  return diff_items(filename1, filename2, context_lines, base_offset, use_color, true) ? 0 : 1;
+  return diff_items(filename1, filename2, context_lines, base_offset, use_text, use_color, true) ? 0 : 1;
 }

@@ -31,6 +31,7 @@ set(CTEST_OUTPUT_ON_FAILURE ON)
 
 add_library(
   phosg
+  src/Algorithms.cc
   src/Arguments.cc
   src/Encoding.cc
   src/Filesystem.cc
